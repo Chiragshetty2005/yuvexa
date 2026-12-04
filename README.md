@@ -1,8 +1,10 @@
-# Yuvexa — employer landing page
+# Yuvexa — student landing page and portal
 
-A single-page employer site built with Vite, React and TypeScript. The landing
-is a scroll-linked campus sequence drawn to a `<canvas>`; below it are the
-pipeline story, approach, role example, FAQ and contact form.
+A student-first site built with Vite, React and TypeScript. The landing page is a
+scroll-linked campus sequence drawn to a `<canvas>`; below it are the pathway
+story, approach, student access request and a portal preview. The student
+workspace lives at `/students/` and is a separate static page, with sign-in and
+account creation at `/students/auth/`.
 
 ## Run locally
 
@@ -11,7 +13,8 @@ npm install
 npm run dev
 ```
 
-Open the URL printed by Vite (by default http://localhost:5173).
+Open the URL printed by Vite (by default http://localhost:5173). Student access is
+at `/students/auth/`; signing in opens the portal at `/students/`.
 
 ## Production build
 
@@ -20,24 +23,32 @@ npm run build
 npm run preview
 ```
 
-The static output is written to `dist/`.
+The static multi-page output is written to `dist/`, with the portal at
+`dist/students/index.html` and student access at `dist/students/auth/index.html`.
 
 ## Landing sequence
 
-The component lives in `src/components/FrameSequence.tsx` and has no animation
-library dependency. It preloads the frames, pins a full-screen canvas inside a
-tall scroll section, and maps scroll progress to the frame index.
+The hero component lives in `src/components/FrameSequence.tsx` and has no
+animation-library dependency. It preloads the frames, pins a full-screen canvas
+inside a tall scroll section, and maps scroll progress to the frame index.
 
 - Frames: `public/assets/w2-jpg-frames/ezgif-frame-001.webp` to `ezgif-frame-238.webp`
 - Background: warm cream `#F6F1E7`
 - Defaults: `frameCount={238}`, `framePath="/assets/w2-jpg-frames"`, `scrollHeight="400vh"`
-- The served frames are WebP (quality 88) to keep the 238-frame preload manageable.
-  The untouched JPG originals remain in `assets/w2-jpg-frames/`.
+- The served frames are WebP at 1600 × 900 (quality 82) to keep the 238-frame
+  preload manageable. The untouched JPG originals remain in
+  `assets/w2-jpg-frames/`.
+- The original sequence contained 48 duplicate frames from a 24 → 30 fps
+  conversion, which made a steady scroll stutter. The served frames are
+  re-timed from the 190 unique, watermark-free frames so every one of the 238
+  frames is distinct and the scroll runs smoothly.
 - The frames contain a baked campus scene, so the sequence is drawn full-bleed
   and covers the whole viewport (cropping the longer axis as needed).
-- The two Gemini watermark sparkles in the lower-right of the supplied frames
-  have been removed from the served WebP files. The untouched JPG originals
-  remain in `assets/w2-jpg-frames/`.
+- The chapter overlays follow the student journey, from first curiosity to a
+  first role, and link through to the student portal.
+- On viewports under 768px only every second frame is loaded; the final frame is
+  always included. Reduced-motion visitors get one static frame, no scroll
+  animation and no HUD.
 
 ### Adjusting speed
 
@@ -48,23 +59,84 @@ slow the animation down, decrease it to speed it up:
 <FrameSequence scrollHeight="600vh" />
 ```
 
-The scroll-to-frame mapping is commented in `getFrameIndex` inside the
-component. Longer section = more scroll per frame = slower sequence. On
-viewports under 768px only every second frame is loaded; the final frame is
-always included.
+The scroll-to-frame mapping is commented in `getFrameIndex` inside the component.
+Longer section = more scroll per frame = slower sequence.
 
-Reduced-motion visitors get one static frame, no scroll animation and no HUD.
+## Student portal
 
-## Animation libraries
+`/students/` is a self-contained demo workspace. All public student portal links
+on the landing page route through `/students/auth/`; the teaser's demo link opens
+the workspace directly with a sample student.
 
-GSAP drives below-the-fold scroll reveals, the highlighted statement and eased
-anchor navigation. Framer Motion handles the navigation underline, mobile menu,
-form/success transition, toast and micro-interactions. Both are re-exported
-from `src/lib/motion.ts`.
+- **Overview** — greeting, active-course progress, a “Course taken” card with the
+  next lesson and live studio, weekly to-dos, placement-practice teaser, mentor
+  note and live-class calendar.
+- **My course** — a Coursera-style course page with chapters, lesson completion,
+  outcomes, live classes, a recording library with a demo player, downloadable
+  course notes and a personal notebook saved in the browser.
+- **Courses** — a four-course catalogue filtered by domain, with enrolled progress
+  and checkout for new courses.
+- **Practice** — 16 placement questions across quantitative, logical, verbal and
+  domain topics, with explanations, topic scores and saved answers.
+- **To-do** — grouped task list with add, complete and delete actions.
+- **Opportunities** — filterable roles and live briefs, save/bookmark state and a
+  role detail drawer.
+- **Mentor studio** — mentor profile, session booking state and a working studio
+  thread with message sending.
+- **Checkout** — a front-end payment demo with card/UPI validation, an order
+  summary and a simulated success state that enrols the student in the course.
 
-## Contact form
+Course, lesson, task, practice and note data live in `src/lib/courses.ts`,
+`src/lib/portalStore.ts` and `src/lib/practiceQuestions.ts`. New students are
+seeded with the cohort course that matches their chosen domain at roughly 67%
+progress so every view has something real to show. Progress and account data are
+stored in `localStorage` under the `yuvexa-*` keys.
 
-The form validates in the browser and shows a success state. To send submissions
-to a real backend, set `VITE_CONTACT_ENDPOINT` to a JSON POST endpoint that accepts
-`email`, `company`, `role`, `notes` and `source`. Without it, the form runs as a
-front-end demo.
+The portal shares the landing page's fonts and tokens through `src/styles.css`,
+with layout styles in `src/portal.css` and the course, practice, to-do, checkout
+and profile views in `src/portal-views.css`. It is wired into the Vite build
+through `students/index.html` and `src/students-main.tsx`.
+
+## Student access
+
+`/students/auth/` is the account entry screen. It combines a sign-in form with a
+two-step create-account flow: the first step collects first name, surname, phone,
+gender and current stage; the second collects the interested domain, college,
+email and password. A successful sign-in or sign-up stores the student profile in
+`localStorage` and opens the portal. Signed-in visitors who return to this page
+are redirected straight to `/students/`.
+
+The screen is a front-end demo: any valid email and an 8+ character password is
+accepted, no credentials are checked and nothing leaves the browser. Accounts are
+kept in `yuvexa-student-accounts` so a created profile can be signed back into on
+the same browser. It is built from `src/AuthPage.tsx`, `src/auth.css`,
+`students/auth/index.html` and `src/auth-main.tsx`.
+
+## Assets
+
+Course and live-class photographs are stored locally in `public/assets/courses/`
+as optimised WebP files with 600 px variants for `srcset`. They were sourced from
+Unsplash under the Unsplash License. The exact source URLs and licence notes are
+recorded in [`ASSET-CREDITS.md`](./ASSET-CREDITS.md).
+
+## Fonts and animation
+
+- Display: **Chamber Sun Sans** (single regular 400 cut), served from
+  `public/assets/fonts/`. Display sizes are scaled down for a lighter editorial
+  rhythm, and `font-synthesis: none` prevents faux-bold rendering.
+- Body: Instrument Sans (Fontsource).
+- Labels: IBM Plex Mono (Fontsource).
+- GSAP drives below-the-fold scroll reveals, the highlighted statement and eased
+  anchor navigation. Framer Motion handles the navigation underline, mobile menu,
+  portal view transitions, drawer, form/success transition and toast. Both are
+  re-exported from `src/lib/motion.ts`.
+
+## Student access form
+
+The landing page form validates in the browser and shows a success state. To send
+submissions to a real backend, set `VITE_CONTACT_ENDPOINT` to a JSON POST endpoint
+that accepts `name`, `email`, `college`, `year`, `pathway`, `notes` and `source`.
+Without it, the form runs as a front-end demo.
+
+The portal is also a front-end demo: interactions update local state, and no
+account or application data leaves the browser.
