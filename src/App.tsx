@@ -1,85 +1,53 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
-import ContactForm from './components/ContactForm'
+import FAQSection from './components/FAQSection'
 import { ArrowUpRight } from './components/Icons'
 import FrameSequence from './components/FrameSequence'
 import MobileMenu, { Header } from './components/Navigation'
+import StudentForm from './components/StudentForm'
 import { AnimatePresence, MotionConfig, motion } from './lib/motion'
 import { useSiteAnimations } from './lib/useSiteAnimations'
 
 const stats = [
   {
     number: '01',
-    title: 'Real hiring demand',
-    text: 'Actual roles shape the talent pipeline.',
+    title: 'Real briefs, not busywork',
+    text: 'Projects shaped by the teams doing the hiring.',
   },
   {
     number: '02',
-    title: 'Role specific training',
-    text: 'Preparation built around your requirements.',
+    title: 'Mentors in your corner',
+    text: 'Weekly studio time with people who have been there.',
   },
   {
     number: '03',
-    title: 'Practical skill validation',
-    text: 'Practical evidence before the interview.',
+    title: 'Evidence that travels',
+    text: 'A body of assessed work you can take anywhere.',
   },
 ]
 
 const features = [
   {
     number: '01',
-    title: 'Relevance from day one',
-    text: 'The job description shapes the curriculum. Graduates prepare for your role, not a generic syllabus.',
+    title: 'A path, not a playlist',
+    text: 'Every module connects to the skills a role actually asks for, so you always know why you are learning it.',
   },
   {
     number: '02',
-    title: 'Skills you can see',
-    text: 'Practical assignments and simulations make capability visible before an employer interview.',
+    title: 'Practice that leaves a trace',
+    text: 'Work through live-style briefs, get feedback, and keep the finished piece for your portfolio.',
   },
   {
     number: '03',
-    title: 'A connected talent pipeline',
-    text: 'Industry mentors, college partners and employers work towards the same hiring requirements.',
-  },
-]
-
-const faqs = [
-  {
-    question: 'Is Yuvexa a course platform?',
-    answer:
-      'No. Yuvexa starts with employer hiring requirements and builds role specific preparation around them.',
-  },
-  {
-    question: 'Which roles can a pipeline support?',
-    answer:
-      'The role and required skills are scoped with the employer. The SOC analyst example shows how a focused pipeline can work.',
-  },
-  {
-    question: 'Who delivers the training?',
-    answer:
-      'Industry mentors deliver role aligned training, with practical assignments and assessments.',
-  },
-  {
-    question: 'How are graduates assessed?',
-    answer:
-      'Through practical assignments and simulations designed around the skills required for the role.',
-  },
-  {
-    question: 'Who makes the final hiring decision?',
-    answer:
-      'The employer interviews shortlisted candidates and makes the final selection. Training is not a job guarantee.',
-  },
-  {
-    question: 'How can a college participate?',
-    answer:
-      'Colleges partner with Yuvexa and nominate eligible students after employer hiring demand has been established.',
+    title: 'People who open doors',
+    text: 'Mentors, alumni and hiring teams meet you in the studio, not behind a contact form.',
   },
 ]
 
 const footerLinks = [
-  { label: 'For employers', href: '#top' },
-  { label: 'Our approach', href: '#approach' },
-  { label: 'For colleges', href: '#colleges' },
-  { label: 'For students', href: '#students' },
+  { label: 'Your pathway', href: '#pathway' },
+  { label: 'How it works', href: '#approach' },
+  { label: 'Student portal', href: '/students/auth/' },
+  { label: 'FAQ', href: '#faq' },
 ]
 
 function useScrolled() {
@@ -128,7 +96,7 @@ export default function App() {
 
       <main id="main">
         <section className="landing" id="top" aria-label="Yuvexa">
-          <h1 className="sr-only">Yuvexa — Talent, built with intent.</h1>
+          <h1 className="sr-only">Yuvexa — Your next chapter starts here.</h1>
           <FrameSequence
             frameCount={238}
             framePath="/assets/w2-jpg-frames"
@@ -136,7 +104,7 @@ export default function App() {
           />
         </section>
 
-        <section className="stats" id="model" aria-label="The Yuvexa model">
+        <section className="stats" id="model" aria-label="The Yuvexa student model">
           <div className="container stats-grid">
             {stats.map((stat, index) => (
               <div
@@ -153,24 +121,24 @@ export default function App() {
           </div>
         </section>
 
-        <section className="section pipeline">
+        <section className="section pipeline" id="pathway">
           <div className="container">
             <p className="eyebrow" data-reveal>
-              01 / Built around your business
+              01 / Built for where you are going
             </p>
             <div className="section-head-row">
               <h2 data-reveal style={{ '--delay': '60ms' } as CSSProperties}>
-                A hiring pipeline.
+                Not another course.
                 <br />
-                Not a course catalogue.
+                A way in.
               </h2>
               <p
                 className="section-aside"
                 data-reveal
                 style={{ '--delay': '130ms' } as CSSProperties}
               >
-                The Talent Pipeline Program connects what your business needs with what
-                graduates are prepared to do.
+                Yuvexa connects what you are learning now with the work you want to do next.
+                Start with a direction, build with mentors, and leave with proof.
               </p>
             </div>
 
@@ -201,15 +169,13 @@ export default function App() {
             </p>
             <div className="difference-copy">
               <h2 data-reveal style={{ '--delay': '60ms' } as CSSProperties}>
-                We don’t train talent,
+                You don’t need another certificate.
                 <br />
-                then search for a role.
-                <br />
-                <span>We start with the role.</span>
+                You need <span>a body of work.</span>
               </h2>
               <p data-reveal style={{ '--delay': '130ms' } as CSSProperties}>
-                A real hiring requirement comes before the curriculum,
-                <br className="desktop-break" /> the cohort and the first day of training.
+                We built Yuvexa around the thing that actually makes a first role feel within
+                reach: evidence that you can do the work.
               </p>
               <p className="difference-tag" data-reveal style={{ '--delay': '190ms' } as CSSProperties}>
                 Bridging Talent. Building Careers.
@@ -221,19 +187,19 @@ export default function App() {
         <section className="section approach" id="approach">
           <div className="container">
             <p className="eyebrow" data-reveal>
-              02 / From requirement to readiness
+              02 / From campus to career
             </p>
             <div className="section-head-row">
               <h2 data-reveal style={{ '--delay': '60ms' } as CSSProperties}>
-                The role is the blueprint.
+                The work is the curriculum.
               </h2>
               <p
                 className="section-aside"
                 data-reveal
                 style={{ '--delay': '130ms' } as CSSProperties}
               >
-                A considered path from your hiring brief
-                <br className="desktop-break" /> to candidates ready for your interview.
+                Three steps from not knowing where to start
+                <br className="desktop-break" /> to walking into an interview with something to show.
               </p>
             </div>
 
@@ -242,16 +208,16 @@ export default function App() {
                 <div className="stage-card">
                   <div className="stage-head">
                     <span className="stage-number">01</span>
-                    <span className="stage-label">Hiring requirement</span>
+                    <span className="stage-label">Choose a direction</span>
                   </div>
-                  <h3 className="stage-title">Junior SOC analyst</h3>
-                  <p className="stage-meta">Skills / Responsibilities / Team context</p>
+                  <h3 className="stage-title">Cyber security</h3>
+                  <p className="stage-meta">Also: data / product / growth</p>
                   <span className="stage-rule" />
                 </div>
-                <h3 className="step-title">Define your next hire.</h3>
+                <h3 className="step-title">Start with a real role.</h3>
                 <p className="step-text">
-                  Share the role, technical requirements and team context. We map the skills
-                  your graduates will need.
+                  Pick a pathway built around the skills, tools and tasks a junior role
+                  actually uses — not a generic syllabus.
                 </p>
               </article>
 
@@ -263,27 +229,27 @@ export default function App() {
                 <div className="stage-card">
                   <div className="stage-head">
                     <span className="stage-number">02</span>
-                    <span className="stage-label">Role aligned preparation</span>
+                    <span className="stage-label">Build in the studio</span>
                   </div>
                   <ul className="stage-list">
                     <li>
-                      Industry mentor training
+                      Live-style briefs
                       <span className="stage-dot" aria-hidden="true" />
                     </li>
                     <li>
-                      Practical assignments
+                      Mentor feedback
                       <span className="stage-dot" aria-hidden="true" />
                     </li>
                     <li>
-                      Skill assessments
+                      Peer reviews
                       <span className="stage-dot" aria-hidden="true" />
                     </li>
                   </ul>
                 </div>
-                <h3 className="step-title">Build capability. Validate it.</h3>
+                <h3 className="step-title">Learn by shipping.</h3>
                 <p className="step-text">
-                  Eligible students train with industry mentors and demonstrate their skills
-                  through practical work.
+                  Work through weekly briefs with a mentor and a small cohort. Every cycle
+                  ends with something finished.
                 </p>
               </article>
 
@@ -295,24 +261,24 @@ export default function App() {
                 <div className="stage-card">
                   <div className="stage-head">
                     <span className="stage-number">03</span>
-                    <span className="stage-label">Employer interviews</span>
+                    <span className="stage-label">Build your evidence</span>
                   </div>
                   <ul className="stage-pills">
-                    <li>Practical skill evidence</li>
-                    <li>Assessment outcomes</li>
-                    <li>Your selection decision</li>
+                    <li>Assessed projects</li>
+                    <li>Portfolio pieces</li>
+                    <li>Interview-ready stories</li>
                   </ul>
                 </div>
-                <h3 className="step-title">Meet your shortlist.</h3>
+                <h3 className="step-title">Leave with proof.</h3>
                 <p className="step-text">
-                  Review assessed candidates, conduct your interviews and decide who is right
-                  for your team.
+                  Turn each brief into a portfolio piece and practise talking through the
+                  decisions behind it.
                 </p>
               </article>
             </div>
 
             <p className="process-note" data-reveal>
-              A shared process. Your hiring decision.
+              A student-first process. Your next move, made visible.
             </p>
           </div>
         </section>
@@ -321,28 +287,26 @@ export default function App() {
           <div className="container role-grid">
             <div className="role-copy">
               <p className="eyebrow" data-reveal>
-                03 / What role specific really means
+                03 / What a pathway looks like
               </p>
               <h2 data-reveal style={{ '--delay': '60ms' } as CSSProperties}>
-                Not every role
+                Your first role,
                 <br />
-                needs the same
-                <br />
-                starting point.
+                mapped.
               </h2>
               <p className="role-intro" data-reveal style={{ '--delay': '130ms' } as CSSProperties}>
-                Take a Junior SOC analyst role. The employer’s requirements become a focused
-                map of what to learn, practise and assess.
+                Take the Junior SOC analyst pathway. Every module connects to a task you
+                will be asked to do in the job — not a generic syllabus.
               </p>
               <p className="role-strong" data-reveal style={{ '--delay': '180ms' } as CSSProperties}>
-                A curriculum shaped by the job.
+                Learn the work.
                 <br />
-                Not the other way around.
+                Do the work. Show the work.
               </p>
               <p className="role-caption" data-reveal style={{ '--delay': '230ms' } as CSSProperties}>
-                Illustrative role map based on the Yuvexa model.
+                Illustrative pathway based on the Yuvexa model.
                 <br />
-                Program scope is agreed with each employer.
+                Current cohorts run in cyber security and data.
               </p>
             </div>
 
@@ -354,14 +318,14 @@ export default function App() {
             >
               <div className="role-card-top">
                 <span className="role-meta">
-                  Yuvexa <span>/</span> Talent Pipeline Program
+                  Yuvexa <span>/</span> Student pathway
                 </span>
-                <span className="role-badge">Role example</span>
+                <span className="role-badge">Sample pathway</span>
               </div>
               <h3 id="role-example-title">Junior SOC analyst</h3>
               <p className="role-path">
-                Role requirements <span aria-hidden="true">→</span> training{' '}
-                <span aria-hidden="true">→</span> practical assessment
+                Role skills <span aria-hidden="true">→</span> guided practice{' '}
+                <span aria-hidden="true">→</span> assessed work
               </p>
               <hr className="role-rule" />
               <div className="role-columns">
@@ -384,127 +348,146 @@ export default function App() {
                 </div>
               </div>
               <div className="role-callout">
-                <h4>Evidence before the interview.</h4>
-                <p>Practical assignments and simulations, aligned to this role.</p>
+                <h4>A portfolio before the interview.</h4>
+                <p>Practical briefs and simulations, aligned to this role.</p>
               </div>
             </aside>
           </div>
         </section>
 
-        <section className="bridge" id="colleges">
+        <section className="portal-teaser" id="portal">
           <div className="container">
-            <p className="eyebrow" data-reveal>
-              04 / The people behind the pipeline
-            </p>
-            <h2 className="bridge-heading" data-reveal style={{ '--delay': '60ms' } as CSSProperties}>
-              One bridge. Shared opportunity.
-            </h2>
-
-            <div className="bridge-grid">
-              <a
-                className="bridge-card bridge-card--beige"
-                href="mailto:hello@yuvexa.com?subject=College%20partnership%20enquiry"
-                data-reveal
-              >
-                <div className="bridge-card-top">
-                  <span className="bridge-label">For colleges</span>
-                  <ArrowUpRight className="bridge-arrow" />
-                </div>
-                <h3>
-                  Bring industry closer
-                  <br />
-                  to your campus.
-                </h3>
-                <p>
-                  Connect eligible students to preparation shaped by real employer demand and
-                  practical assessments.
+            <div className="portal-teaser-head">
+              <div>
+                <p className="eyebrow" data-reveal>
+                  04 / Your workspace
                 </p>
-                <span className="bridge-link">Explore a college partnership</span>
-              </a>
-
-              <a
-                className="bridge-card bridge-card--cream"
-                id="students"
-                href="mailto:hello@yuvexa.com?subject=Student%20pathway%20enquiry"
-                data-reveal
-                style={{ '--delay': '90ms' } as CSSProperties}
-              >
-                <div className="bridge-card-top">
-                  <span className="bridge-label">For students</span>
-                  <ArrowUpRight className="bridge-arrow" />
-                </div>
-                <h3>
-                  Prepare for a role.
+                <h2 data-reveal style={{ '--delay': '60ms' } as CSSProperties}>
+                  Everything in one place.
                   <br />
-                  Not just an assessment.
-                </h3>
+                  <span>Except the busywork.</span>
+                </h2>
+              </div>
+              <div
+                className="portal-teaser-intro"
+                data-reveal
+                style={{ '--delay': '130ms' } as CSSProperties}
+              >
                 <p>
-                  Build practical skills with industry mentors through your college’s
-                  participation in the talent pipeline.
+                  Your pathway, live briefs, mentor notes and opportunities — in a workspace
+                  built for the way you actually study.
                 </p>
-                <span className="bridge-link">Understand the student pathway</span>
-              </a>
-            </div>
-          </div>
-        </section>
-
-        <section className="faq" aria-labelledby="faq-heading">
-          <div className="container faq-grid">
-            <div className="faq-intro">
-              <p className="eyebrow" data-reveal>
-                05 / Before we talk
-              </p>
-              <h2 id="faq-heading" data-reveal style={{ '--delay': '60ms' } as CSSProperties}>
-                A few things,
-                <br />
-                made clear.
-              </h2>
-              <p className="faq-lead" data-reveal style={{ '--delay': '130ms' } as CSSProperties}>
-                A direct model, with clear expectations for everyone involved.
-              </p>
+                <a className="btn btn-cream" href="/students/auth/">
+                  Enter student portal
+                  <ArrowUpRight />
+                </a>
+                <a className="portal-teaser-demo" href="/students/">
+                  Preview the demo workspace
+                  <ArrowUpRight />
+                </a>
+              </div>
             </div>
 
-            <div className="faq-list">
-              {faqs.map((faq, index) => (
-                <article className="faq-item" key={faq.question} data-reveal>
-                  <div className="faq-question">
-                    <h3>{faq.question}</h3>
-                    <span className="faq-number" aria-hidden="true">
-                      {String(index + 1).padStart(2, '0')}
-                    </span>
+            <a
+              className="portal-preview"
+              href="/students/auth/"
+              aria-label="Sign in to the Yuvexa student portal"
+              data-reveal
+              style={{ '--delay': '170ms' } as CSSProperties}
+            >
+              <div className="portal-preview-chrome">
+                <span className="portal-preview-dots" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                <span className="portal-preview-url">yuvexa.com/students</span>
+                <span className="portal-preview-mode">Student workspace</span>
+              </div>
+
+              <div className="portal-preview-body">
+                <aside className="portal-preview-side" aria-hidden="true">
+                  <span className="portal-preview-logo">YUVEXA</span>
+                  <span className="portal-preview-nav-label">Workspace / 06</span>
+                  <span className="portal-preview-nav is-active">Overview</span>
+                  <span className="portal-preview-nav">Pathway</span>
+                  <span className="portal-preview-nav">Opportunities</span>
+                  <span className="portal-preview-nav">Mentor studio</span>
+                  <span className="portal-preview-side-foot">
+                    <span>Cohort 06</span>
+                    <span>68% complete</span>
+                  </span>
+                </aside>
+
+                <div className="portal-preview-main" aria-hidden="true">
+                  <div className="portal-preview-top">
+                    <span>WED / 03.12</span>
+                    <span>PREVIEW WORKSPACE</span>
                   </div>
-                  <p className="faq-answer">{faq.answer}</p>
-                </article>
-              ))}
-            </div>
+                  <p className="portal-preview-hello">Good morning, Ananya.</p>
+                  <div className="portal-preview-grid">
+                    <div className="portal-preview-card portal-preview-card--brief">
+                      <span className="portal-preview-kicker">Live brief / 04</span>
+                      <strong>Trace the intrusion.</strong>
+                      <span>Due Thursday, 18:00</span>
+                      <span className="portal-preview-line">
+                        <span />
+                      </span>
+                    </div>
+                    <div className="portal-preview-card portal-preview-card--progress">
+                      <span className="portal-preview-kicker">Pathway signal</span>
+                      <span className="portal-preview-score">68%</span>
+                      <span>SIEM investigation</span>
+                    </div>
+                  </div>
+                  <ul className="portal-preview-list">
+                    <li>
+                      <span>01</span>
+                      Complete SIEM log exercise
+                      <span>20 min</span>
+                    </li>
+                    <li>
+                      <span>02</span>
+                      Submit phishing triage brief
+                      <span>Thu</span>
+                    </li>
+                    <li>
+                      <span>03</span>
+                      Book mentor check-in
+                      <span>15 min</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </a>
           </div>
         </section>
 
-        <div id="employers" aria-hidden="true" />
+        <FAQSection />
 
-        <section className="cta" id="contact">
+        <section className="cta" id="apply">
           <div className="container cta-grid">
             <div className="cta-copy">
               <p className="eyebrow" data-reveal>
-                06 / Let’s build the right fit
+                06 / Your next move
               </p>
               <h2 data-reveal style={{ '--delay': '60ms' } as CSSProperties}>
-                Tell us the role.
+                Start with where
                 <br />
-                We’ll start there.
+                you want to go.
               </h2>
               <p className="cta-intro" data-reveal style={{ '--delay': '130ms' } as CSSProperties}>
-                A stronger talent pipeline starts with a clearer understanding of who you need.
-                Let’s talk about your next hire.
+                Tell us a little about you and the direction you are curious about. We will
+                send next steps, cohort dates and portal access.
               </p>
               <p className="cta-note" data-reveal style={{ '--delay': '190ms' } as CSSProperties}>
-                Your requirements lead the conversation.
+                No polished CV required.
                 <br />
-                Your team makes the hiring decision.
+                Just bring the ambition.
               </p>
             </div>
             <div data-reveal style={{ '--delay': '100ms' } as CSSProperties}>
-              <ContactForm />
+              <StudentForm />
             </div>
           </div>
         </section>

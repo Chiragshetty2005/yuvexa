@@ -8,10 +8,9 @@ type MobileMenuProps = {
 }
 
 const links = [
-  { label: 'For employers', href: '#top' },
-  { label: 'Our approach', href: '#approach' },
-  { label: 'For colleges', href: '#colleges' },
-  { label: 'For students', href: '#students' },
+  { label: 'Your pathway', href: '#pathway' },
+  { label: 'How it works', href: '#approach' },
+  { label: 'FAQ', href: '#faq' },
 ]
 
 const listVariants = {
@@ -82,8 +81,8 @@ export default function MobileMenu({ open, onClose }: MobileMenuProps) {
               ))}
             </nav>
             <motion.div className="mobile-menu-footer" variants={itemVariants}>
-              <a className="btn btn-dark" href="#contact" onClick={onClose}>
-                Discuss your hiring needs
+              <a className="btn btn-dark" href="/students/auth/" onClick={onClose}>
+                Open student portal
                 <ArrowUpRight />
               </a>
               <p>Bridging Talent. Building Careers.</p>
@@ -102,23 +101,25 @@ type HeaderProps = {
 }
 
 const navLinks = [
-  { label: 'For employers', href: '#top' },
-  { label: 'Our approach', href: '#approach' },
-  { label: 'For colleges', href: '#colleges' },
+  { label: 'Your pathway', href: '#pathway' },
+  { label: 'How it works', href: '#approach' },
+  { label: 'FAQ', href: '#faq' },
 ]
 
 export function Header({ menuOpen, onToggleMenu, scrolled }: HeaderProps) {
-  const [active, setActive] = useState('#top')
+  const [active, setActive] = useState('')
 
   useEffect(() => {
     const onScroll = () => {
-      const y = window.scrollY + 180
+      const y = window.scrollY + 220
+      const pathway = document.querySelector('#pathway')?.getBoundingClientRect().top ?? Infinity
       const approach = document.querySelector('#approach')?.getBoundingClientRect().top ?? Infinity
-      const colleges = document.querySelector('#colleges')?.getBoundingClientRect().top ?? Infinity
+      const faq = document.querySelector('#faq')?.getBoundingClientRect().top ?? Infinity
 
-      if (y >= colleges + window.scrollY) setActive('#colleges')
+      if (y >= faq + window.scrollY) setActive('#faq')
       else if (y >= approach + window.scrollY) setActive('#approach')
-      else setActive('#top')
+      else if (y >= pathway + window.scrollY) setActive('#pathway')
+      else setActive('')
     }
 
     onScroll()
@@ -169,11 +170,11 @@ export function Header({ menuOpen, onToggleMenu, scrolled }: HeaderProps) {
         <div className="header-end">
           <motion.a
             className="btn btn-dark header-cta"
-            href="#contact"
+            href="/students/auth/"
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.98 }}
           >
-            Discuss hiring needs
+            Open student portal
             <ArrowUpRight />
           </motion.a>
         </div>

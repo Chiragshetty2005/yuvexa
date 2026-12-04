@@ -9,6 +9,7 @@ export {
   AnimatePresence,
   MotionConfig,
   motion,
+  useReducedMotion,
   useScroll,
   useTransform,
 } from 'framer-motion'
