@@ -1,46 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { faqs } from '../lib/faqs'
 import { gsap, motion, ScrollTrigger, useReducedMotion } from '../lib/motion'
 import { ArrowUpRight } from './Icons'
 
 gsap.registerPlugin(ScrollTrigger)
-
-const faqs = [
-  {
-    question: 'Who is Yuvexa for?',
-    answer:
-      'Students in their pre-final or final year, and recent graduates, who want to build practical evidence before their first role. You do not need a polished CV to start.',
-  },
-  {
-    question: 'Is Yuvexa a course platform?',
-    answer:
-      'No. A Yuvexa pathway is organised around a real role, not a catalogue of videos. You learn the foundations, practise the work and leave with assessed projects.',
-  },
-  {
-    question: 'Do I need prior experience?',
-    answer:
-      'No. Pathways start with the foundations you need. What matters more is your curiosity, consistency and willingness to show your working.',
-  },
-  {
-    question: 'How much time does it take?',
-    answer:
-      'Most pathways are designed around six to eight weeks of part-time study, with weekly studio sessions and briefs you can fit around college.',
-  },
-  {
-    question: 'What do I leave with?',
-    answer:
-      'A portfolio of practical work, mentor feedback and stories you can use in interviews. You will also meet peers and practitioners who are further along the same path.',
-  },
-  {
-    question: 'Does Yuvexa guarantee a job?',
-    answer:
-      'No. Yuvexa helps you build evidence and get in front of opportunities. The final hiring decision always belongs to the employer.',
-  },
-  {
-    question: 'How do I get into the student portal?',
-    answer:
-      'Sign in with the email you joined with. If you have not requested access yet, use the form below and we will set up your workspace.',
-  },
-]
 
 const answerTransition = {
   height: { duration: 0.45, ease: [0.16, 1, 0.3, 1] as const },

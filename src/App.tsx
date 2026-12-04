@@ -4,6 +4,7 @@ import { ArrowUpRight } from './components/Icons'
 import FrameSequence from './components/FrameSequence'
 import MobileMenu, { Header } from './components/Navigation'
 import StudentForm from './components/StudentForm'
+import SupportChat from './components/SupportChat'
 import { AnimatePresence, MotionConfig, motion } from './lib/motion'
 import { useSiteAnimations } from './lib/useSiteAnimations'
 
@@ -492,6 +493,8 @@ export default function App() {
           </div>
         </section>
       </main>
+
+      <SupportChat />
 
       <footer className="site-footer">
         <div className="container">
