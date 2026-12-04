@@ -84,10 +84,10 @@ const OVERLAY_SHIFT_PX = 16
 const INITIAL_FRAME_WINDOW = 8
 
 /** Keep the opening loader from flashing on fast connections. */
-const MIN_LOADER_MS = 650
+const MIN_LOADER_MS = 220
 
 /** Reveal the page even if the first frame never arrives. */
-const LOADER_FAILSAFE_MS = 4000
+const LOADER_FAILSAFE_MS = 2500
 
 /** Enough parallel requests to stay ahead without saturating the connection. */
 const MAX_CONCURRENT_FRAME_LOADS = 6
@@ -1097,8 +1097,8 @@ const SEQUENCE_STYLES = `
   place-items: center;
   background: #f6f1e7;
   transition:
-    opacity 0.55s ease,
-    visibility 0.55s ease;
+    opacity 0.28s ease,
+    visibility 0.28s ease;
 }
 
 .ys-loading.is-ready {

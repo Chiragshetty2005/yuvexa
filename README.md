@@ -49,15 +49,15 @@ the visitor instead of blocking on the whole sequence.
   first role, and link through to the student portal.
 - The first frame for the active breakpoint is preloaded with
   `fetchpriority="high"`, and the hero is revealed as soon as an opening frame
-  is decoded, after a 650ms minimum for a polished opening. The opening buffer
-  and the frames around the scroll position load in a moving queue, with a
-  short look-ahead and a nearest-loaded-frame fallback while a new frame is in
-  flight.
+  is decoded, after a 220ms minimum for a quick, flash-free opening. The
+  opening buffer and the frames around the scroll position load in a moving
+  queue, with a short look-ahead and a nearest-loaded-frame fallback while a
+  new frame is in flight.
 - Frames outside that window are only fetched as the visitor approaches them.
   A bounce fetches only the opening buffer; the wider look-ahead starts on the
   first scroll, so the full 21MB sequence is never downloaded up front.
-- A 4s failsafe reveals the page if the opening frames error or the connection
-  stalls. The canvas fills in when a frame finally arrives.
+- A 2.5s failsafe reveals the page if the opening frames error or the
+  connection stalls. The canvas fills in when a frame finally arrives.
 - Reduced-motion visitors get one static frame, no scroll animation and no HUD.
 
 The mobile rendition is generated from the desktop master, so both sets stay
