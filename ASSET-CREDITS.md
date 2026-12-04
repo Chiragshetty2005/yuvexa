@@ -28,6 +28,16 @@ Each cover also has a `-sm.webp` variant at 600 × 400:
 - `course-growth-sm.webp`
 - `live-class-sm.webp`
 
+## Hero sequence
+
+The 238-frame campus sequence was supplied as copyright-free, watermark-free
+footage for this project. The frames were re-timed from the 190 unique source
+frames, then encoded locally as 1600 × 900 WebP at quality 82 in
+`public/assets/w2-jpg-frames/`. A 1200 × 675 WebP rendition at quality 70 is
+kept in `public/assets/w2-jpg-frames-mobile/` for narrow screens. Both sets are
+served from the repository; the site does not contact the source video host at
+runtime, and the upstream video itself is not redistributed.
+
 ## Typography and marks
 
 - **Chamber Sun Sans Regular 400** is the display face. Only the Regular cut is used.

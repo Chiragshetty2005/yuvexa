@@ -29,15 +29,16 @@ The static multi-page output is written to `dist/`, with the portal at
 ## Landing sequence
 
 The hero component lives in `src/components/FrameSequence.tsx` and has no
-animation-library dependency. It preloads the frames, pins a full-screen canvas
-inside a tall scroll section, and maps scroll progress to the frame index.
+animation-library dependency. It pins a full-screen canvas inside a tall scroll
+section, maps scroll progress to the frame index, and streams frames ahead of
+the visitor instead of blocking on the whole sequence.
 
 - Frames: `public/assets/w2-jpg-frames/ezgif-frame-001.webp` to `ezgif-frame-238.webp`
 - Background: warm cream `#F6F1E7`
 - Defaults: `frameCount={238}`, `framePath="/assets/w2-jpg-frames"`, `scrollHeight="400vh"`
-- The served frames are WebP at 1600 × 900 (quality 82) to keep the 238-frame
-  preload manageable. The untouched JPG originals remain in
-  `assets/w2-jpg-frames/`.
+- Desktop frames are WebP at 1600 × 900 (quality 82). Narrow screens get all 238
+  frames at 1200 × 675 (quality 70) from `public/assets/w2-jpg-frames-mobile/`,
+  so the frame count stays complete without the desktop byte cost.
 - The original sequence contained 48 duplicate frames from a 24 → 30 fps
   conversion, which made a steady scroll stutter. The served frames are
   re-timed from the 190 unique, watermark-free frames so every one of the 238
@@ -46,9 +47,28 @@ inside a tall scroll section, and maps scroll progress to the frame index.
   and covers the whole viewport (cropping the longer axis as needed).
 - The chapter overlays follow the student journey, from first curiosity to a
   first role, and link through to the student portal.
-- On viewports under 768px only every second frame is loaded; the final frame is
-  always included. Reduced-motion visitors get one static frame, no scroll
-  animation and no HUD.
+- The first frame for the active breakpoint is preloaded with
+  `fetchpriority="high"`, and the hero is revealed as soon as an opening frame
+  is decoded, after a 650ms minimum for a polished opening. The opening buffer
+  and the frames around the scroll position load in a moving queue, with a
+  short look-ahead and a nearest-loaded-frame fallback while a new frame is in
+  flight.
+- Frames outside that window are only fetched as the visitor approaches them.
+  A bounce fetches only the opening buffer; the wider look-ahead starts on the
+  first scroll, so the full 21MB sequence is never downloaded up front.
+- A 4s failsafe reveals the page if the opening frames error or the connection
+  stalls. The canvas fills in when a frame finally arrives.
+- Reduced-motion visitors get one static frame, no scroll animation and no HUD.
+
+The mobile rendition is generated from the desktop master, so both sets stay
+frame-for-frame identical:
+
+```bash
+ffmpeg -start_number 1 -i public/assets/w2-jpg-frames/ezgif-frame-%03d.webp \
+  -vf "scale=1200:675:flags=lanczos" \
+  -c:v libwebp -quality 70 -compression_level 6 \
+  public/assets/w2-jpg-frames-mobile/ezgif-frame-%03d.webp
+```
 
 ### Adjusting speed
 
@@ -59,8 +79,8 @@ slow the animation down, decrease it to speed it up:
 <FrameSequence scrollHeight="600vh" />
 ```
 
-The scroll-to-frame mapping is commented in `getFrameIndex` inside the component.
-Longer section = more scroll per frame = slower sequence.
+The scroll-to-frame mapping is commented in `getTargetPosition` inside the
+component. Longer section = more scroll per frame = slower sequence.
 
 ## Student portal
 

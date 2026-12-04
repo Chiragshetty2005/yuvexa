@@ -5,6 +5,8 @@ type FrameSequenceProps = {
   frameCount?: number
   /** Folder that contains the frames, without a trailing slash. */
   framePath?: string
+  /** Smaller frame folder for narrow screens. Defaults to `${framePath}-mobile`. */
+  mobileFramePath?: string
   /** Filename before the frame number, e.g. "ezgif-frame-". */
   framePrefix?: string
   /** Number of digits in the frame number, e.g. 3 -> 001. */
@@ -78,9 +80,31 @@ const OVERLAY_FADE_FRAMES = 8
 /** Distance the copy travels while fading in or out. */
 const OVERLAY_SHIFT_PX = 16
 
+/** Opening frames queued first so the first scroll is always covered. */
+const INITIAL_FRAME_WINDOW = 8
+
+/** Keep the opening loader from flashing on fast connections. */
+const MIN_LOADER_MS = 650
+
+/** Reveal the page even if the first frame never arrives. */
+const LOADER_FAILSAFE_MS = 4000
+
+/** Enough parallel requests to stay ahead without saturating the connection. */
+const MAX_CONCURRENT_FRAME_LOADS = 6
+
+/** Prefetch this far ahead of the current scroll position. */
+const LOAD_AHEAD = 24
+
+/** Before the first scroll, keep the bounce light. */
+const IDLE_LOAD_AHEAD = 6
+
+/** Keep a few frames behind for scroll reversals. */
+const LOAD_BEHIND = 10
+
 export default function FrameSequence({
   frameCount = 238,
   framePath = '/assets/w2-jpg-frames',
+  mobileFramePath,
   framePrefix = 'ezgif-frame-',
   framePadding = 3,
   frameExtension = 'webp',
@@ -103,11 +127,17 @@ export default function FrameSequence({
   const frameNumbersRef = useRef<number[]>([])
   const rafRef = useRef<number | null>(null)
   const lastProgressRef = useRef(-1)
+  const paintCurrentRef = useRef<(() => void) | null>(null)
+  const prefetchRef = useRef<(() => void) | null>(null)
+  const currentPositionRef = useRef(0)
+  const desiredFrameRef = useRef(0)
+  const engagedRef = useRef(false)
 
   // React state is only used for the loading percentage and to gate the
   // typography overlay until the custom font is available. Scroll animation
   // and every overlay fade stay in refs.
   const [progress, setProgress] = useState(0)
+  const [ready, setReady] = useState(false)
   const [fontsReady, setFontsReady] = useState(false)
 
   const goToChapter = (frame: number) => {
@@ -147,61 +177,189 @@ export default function FrameSequence({
 
   useEffect(() => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const compact = window.matchMedia('(max-width: 767px)').matches
 
-    // Mobile only needs every second frame. Keeping the final frame guarantees
-    // the animation still lands on the final view.
-    const frameNumbers: number[] = []
-    if (reduceMotion) {
-      frameNumbers.push(1)
-    } else {
-      const step = window.innerWidth < 768 ? 2 : 1
-      for (let frame = 1; frame <= frameCount; frame += step) frameNumbers.push(frame)
-      if (frameNumbers[frameNumbers.length - 1] !== frameCount) frameNumbers.push(frameCount)
-    }
+    // Every frame is kept. Narrow screens use a 1200 x 675 rendition so the
+    // full sequence stays sharp without paying desktop-sized bytes per frame.
+    const frameNumbers = reduceMotion
+      ? [1]
+      : Array.from({ length: frameCount }, (_, index) => index + 1)
 
-    const images = frameNumbers.map(() => new Image())
-    framesRef.current = images
-    frameNumbersRef.current = frameNumbers
-    lastProgressRef.current = -1
-    setProgress(0)
-
-    let loaded = 0
-    let cancelled = false
-    const total = frameNumbers.length
-    const basePath = framePath.replace(/\/+$/, '')
+    const desktopPath = framePath.replace(/\/+$/, '')
+    const compactPath = (mobileFramePath ?? `${desktopPath}-mobile`).replace(/\/+$/, '')
+    const basePath = compact ? compactPath : desktopPath
     const extension = frameExtension.replace(/^\./, '')
 
-    const markLoaded = () => {
-      if (cancelled) return
-      loaded += 1
+    const images = frameNumbers.map(() => new Image())
+    const status = new Uint8Array(frameNumbers.length)
+    framesRef.current = images
+    frameNumbersRef.current = frameNumbers
+    currentPositionRef.current = 0
+    desiredFrameRef.current = 0
+    lastProgressRef.current = -1
+    setProgress(0)
+    setReady(false)
 
-      const next = total === 0 ? 100 : Math.round((loaded / total) * 100)
+    const total = frameNumbers.length
+    const initialTarget = Math.min(INITIAL_FRAME_WINDOW, total)
+    const minLoader = reduceMotion ? 0 : MIN_LOADER_MS
+    const startedAt = performance.now()
+
+    let cancelled = false
+    let revealed = false
+    let inFlight = 0
+    let revealTimer: number | null = null
+    let progressTimer: number | null = null
+
+    const isFrameReady = (index: number) => {
+      const image = images[index]
+      return Boolean(image && image.complete && image.naturalWidth > 0)
+    }
+
+    // Normally frame 1 is ready first. If it fails, the renderer can hold a
+    // nearby frame, so any frame from the opening buffer is enough to reveal.
+    const hasOpeningFrame = () => {
+      for (let index = 0; index < initialTarget; index += 1) {
+        if (isFrameReady(index)) return true
+      }
+      return false
+    }
+
+    const reveal = () => {
+      if (cancelled || revealed) return
+      revealed = true
+      if (progressTimer !== null) {
+        window.clearTimeout(progressTimer)
+        progressTimer = null
+      }
+      setProgress(100)
+      setReady(true)
+    }
+
+    // The opening percentage is an intro, not a download meter: streaming
+    // means the rest of the sequence is deliberately still in flight. Ease it
+    // towards 99% over the minimum loader time, then let the reveal flip it to
+    // 100% instead of parking a full bar on screen.
+    const updateProgress = () => {
+      progressTimer = null
+      if (cancelled || revealed || minLoader <= 0) return
+
+      const ratio = Math.min(1, (performance.now() - startedAt) / minLoader)
+      const eased = 1 - Math.pow(1 - ratio, 3)
+      const next = Math.min(99, Math.round(eased * 99))
       if (next !== lastProgressRef.current) {
         lastProgressRef.current = next
         setProgress(next)
       }
+
+      if (ratio < 1) progressTimer = window.setTimeout(updateProgress, 40)
+    }
+    updateProgress()
+
+    const maybeReveal = () => {
+      if (cancelled || revealed) return
+      // A poster is always better than a blank cream stage. Wait for the
+      // first frame so the hero appears complete, then let the rest stream in
+      // behind the visitor.
+      if (!hasOpeningFrame()) return
+
+      const elapsed = performance.now() - startedAt
+      if (elapsed >= minLoader) {
+        reveal()
+        return
+      }
+      if (revealTimer !== null) window.clearTimeout(revealTimer)
+      revealTimer = window.setTimeout(reveal, minLoader - elapsed)
     }
 
-    frameNumbers.forEach((frame, index) => {
+    const pickNextFrame = () => {
+      // Fill the opening window first so the first scroll is always covered.
+      for (let index = 0; index < initialTarget; index += 1) {
+        if (status[index] === 0) return index
+      }
+
+      // Then stay ahead of the visitor. A fast scroll or chapter jump
+      // reprioritises this window without throwing away loaded frames.
+      // Frames outside it are only fetched when the visitor approaches them.
+      // Before the first scroll, a shorter window keeps a bounce light.
+      const target = clamp(Math.round(desiredFrameRef.current), 0, total - 1)
+      const aheadLimit = engagedRef.current ? LOAD_AHEAD : IDLE_LOAD_AHEAD
+      for (let distance = 0; distance <= aheadLimit; distance += 1) {
+        const ahead = target + distance
+        if (ahead < total && status[ahead] === 0) return ahead
+
+        if (distance <= LOAD_BEHIND) {
+          const behind = target - distance
+          if (behind >= 0 && status[behind] === 0) return behind
+        }
+      }
+
+      return -1
+    }
+
+    const pump = () => {
+      if (cancelled) return
+      while (inFlight < MAX_CONCURRENT_FRAME_LOADS) {
+        const index = pickNextFrame()
+        if (index < 0) break
+        loadFrame(index)
+      }
+    }
+
+    const finish = (index: number) => {
+      if (cancelled) return
+      status[index] = 2
+      inFlight -= 1
+
+      if (!revealed) maybeReveal()
+
+      // If the newly arrived frame is the one the visitor is looking at (or
+      // close to it), repaint without waiting for another scroll event.
+      if (Math.abs(index - Math.round(currentPositionRef.current)) <= 4) {
+        paintCurrentRef.current?.()
+      }
+
+      pump()
+    }
+
+    const loadFrame = (index: number) => {
+      if (cancelled || status[index] !== 0) return
+      status[index] = 1
+      inFlight += 1
+
       const image = images[index]
+      const frame = frameNumbers[index]
       const padded = String(frame).padStart(framePadding, '0')
       image.decoding = 'async'
-      image.onload = markLoaded
-      image.onerror = markLoaded
+      image.onload = () => finish(index)
+      image.onerror = () => finish(index)
       image.src = `${basePath}/${framePrefix}${padded}.${extension}`
-    })
+    }
+
+    prefetchRef.current = pump
+    pump()
+
+    // If the first frame errors or the connection stalls, do not trap the
+    // visitor behind a loading screen. The canvas fills in when the frame
+    // finally arrives.
+    const failSafeTimer = window.setTimeout(reveal, LOADER_FAILSAFE_MS)
 
     return () => {
       cancelled = true
-      images.forEach((image) => {
+      prefetchRef.current = null
+      if (revealTimer !== null) window.clearTimeout(revealTimer)
+      if (progressTimer !== null) window.clearTimeout(progressTimer)
+      window.clearTimeout(failSafeTimer)
+      images.forEach((image, index) => {
         image.onload = null
         image.onerror = null
+        if (status[index] === 1) image.src = ''
       })
     }
-  }, [frameCount, framePath, framePrefix, framePadding, frameExtension])
+  }, [frameCount, framePath, mobileFramePath, framePrefix, framePadding, frameExtension])
 
   useEffect(() => {
-    if (progress < 100) return
+    if (!ready) return
 
     const container = containerRef.current
     const stage = stageRef.current
@@ -232,16 +390,17 @@ export default function FrameSequence({
     let displayPosition = 0
     let lastPainted = -1
     let lastTick = 0
+    let lastPrefetchTarget = Number.NEGATIVE_INFINITY
     let inView = true
     let activeChapter = -2
     let cueAlpha = -1
     let hudFrame = -1
-    let baseDrawn = -1
+    let drawnBase = -1
     let blendDrawn = -1
     let blendOpacity = -1
 
-    // Stage boundaries are expressed in the current frame set because mobile
-    // loads every second frame.
+    // Stage boundaries are expressed in the current frame set. Reduced-motion
+    // visitors get a single frame, while regular visitors keep all 238.
     const frameScale = (frames.length - 1) / Math.max(1, frameCount - 1)
     const lastStage = STAGES.length - 1
     const beatVisuals = STAGES.map(() => ({
@@ -396,26 +555,45 @@ export default function FrameSequence({
       }
     }
 
+    const isFrameReady = (index: number) => {
+      const image = frames[index]
+      return Boolean(image && image.complete && image.naturalWidth > 0)
+    }
+
+    // If the exact frame has not arrived yet, hold the nearest loaded frame
+    // behind it rather than clearing the canvas. This is what makes streaming
+    // invisible on a slow connection.
+    const findBaseFrame = (index: number) => {
+      if (isFrameReady(index)) return index
+      for (let distance = 1; distance <= 16; distance += 1) {
+        if (isFrameReady(index - distance)) return index - distance
+        if (isFrameReady(index + distance)) return index + distance
+      }
+      return -1
+    }
+
     const paint = (position: number) => {
       const clamped = clamp(position, 0, frames.length - 1)
-      const base = Math.floor(clamped)
-      const next = Math.min(base + 1, frames.length - 1)
-      const blend = clamped - base
+      const desiredBase = Math.floor(clamped)
+      const desiredNext = Math.min(desiredBase + 1, frames.length - 1)
+      const blend = clamped - desiredBase
+      const baseReady = isFrameReady(desiredBase)
+      const baseIndex = baseReady ? desiredBase : findBaseFrame(desiredBase)
 
-      // The base canvas only repaints when the integer frame changes. The next
+      // The base canvas only repaints when the visible frame changes. The next
       // frame sits on a second canvas whose opacity is animated by the
       // compositor, so a slow scrub does not redraw the stage every tick.
-      if (base !== baseDrawn && drawFrameOn(context, base)) {
-        baseDrawn = base
+      if (baseIndex >= 0 && baseIndex !== drawnBase && drawFrameOn(context, baseIndex)) {
+        drawnBase = baseIndex
       }
 
-      if (next !== base) {
-        // Keep the next frame painted even at zero opacity. It is decoded one
-        // frame ahead of time and is ready the moment it becomes the base.
-        if (blendDrawn !== next && drawFrameOn(blendContext, next)) {
-          blendDrawn = next
+      // Only cross-fade when both the current and next frame are available.
+      // Mixing an exact frame with a fallback would create a visible jump.
+      if (baseReady && desiredNext !== desiredBase && isFrameReady(desiredNext)) {
+        if (blendDrawn !== desiredNext && drawFrameOn(blendContext, desiredNext)) {
+          blendDrawn = desiredNext
         }
-        if (blendDrawn === next) {
+        if (blendDrawn === desiredNext) {
           const opacity = blend > 0.002 ? Math.round(blend * 1000) / 1000 : 0
           if (Math.abs(opacity - blendOpacity) > 0.001) {
             blendCanvas.style.opacity = opacity.toFixed(3)
@@ -428,9 +606,14 @@ export default function FrameSequence({
       }
 
       lastPainted = clamped
+      currentPositionRef.current = clamped
       updateHud(clamped)
       updateOverlay(clamped)
     }
+
+    // The loader effect can ask for a repaint when a missing frame arrives
+    // while the visitor is already parked on that part of the sequence.
+    paintCurrentRef.current = () => paint(displayPosition)
 
     const resize = () => {
       const rect = stage.getBoundingClientRect()
@@ -459,7 +642,7 @@ export default function FrameSequence({
 
       // Resizing clears both bitmaps, so force a fresh pair even if the frame
       // index is unchanged.
-      baseDrawn = -1
+      drawnBase = -1
       blendDrawn = -1
       blendOpacity = -1
       blendCanvas.style.opacity = '0'
@@ -468,7 +651,10 @@ export default function FrameSequence({
       containerTop = container.getBoundingClientRect().top + window.scrollY
       targetPosition = getTargetPosition()
       displayPosition = targetPosition
+      desiredFrameRef.current = targetPosition
+      lastPrefetchTarget = targetPosition
       lastPainted = -1
+      prefetchRef.current?.()
       paint(displayPosition)
     }
 
@@ -483,6 +669,11 @@ export default function FrameSequence({
       lastTick = now
 
       targetPosition = getTargetPosition()
+      desiredFrameRef.current = targetPosition
+      if (Math.abs(targetPosition - lastPrefetchTarget) >= 2) {
+        lastPrefetchTarget = targetPosition
+        prefetchRef.current?.()
+      }
       const distance = targetPosition - displayPosition
 
       if (Math.abs(distance) < 0.0015) {
@@ -508,6 +699,9 @@ export default function FrameSequence({
     }
 
     const onScroll = () => {
+      // Once the visitor engages, widen the prefetch window from the light
+      // opening buffer to the full look-ahead.
+      engagedRef.current = true
       if (!inView) return
       requestTick()
     }
@@ -517,6 +711,7 @@ export default function FrameSequence({
 
     if (reduceMotion) {
       return () => {
+        paintCurrentRef.current = null
         window.removeEventListener('resize', resize)
         delete stage.dataset.reduced
       }
@@ -540,6 +735,9 @@ export default function FrameSequence({
         if (!wasInView) {
           targetPosition = getTargetPosition()
           displayPosition = targetPosition
+          desiredFrameRef.current = targetPosition
+          lastPrefetchTarget = targetPosition
+          prefetchRef.current?.()
           paint(displayPosition)
         }
         requestTick()
@@ -555,13 +753,14 @@ export default function FrameSequence({
       window.removeEventListener('scroll', onScroll)
       window.removeEventListener('resize', resize)
       delete stage.dataset.reduced
+      paintCurrentRef.current = null
 
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current)
         rafRef.current = null
       }
     }
-  }, [progress, frameCount, scrollHeight])
+  }, [ready, frameCount, scrollHeight])
 
   return (
     <div ref={containerRef} className="ys-container" style={{ height: scrollHeight }}>
@@ -578,7 +777,7 @@ export default function FrameSequence({
 
         <div className="ys-grade" aria-hidden="true" />
 
-        <div className={`ys-beats${fontsReady ? ' is-ready' : ''}`}>
+        <div className={`ys-beats${fontsReady && ready ? ' is-ready' : ''}`}>
           {STAGES.map((beat, index) => (
             <div
               key={beat.from}
@@ -607,10 +806,7 @@ export default function FrameSequence({
           ))}
         </div>
 
-        <div
-          className={`ys-loading${progress >= 100 ? ' is-ready' : ''}`}
-          aria-hidden={progress >= 100}
-        >
+        <div className={`ys-loading${ready ? ' is-ready' : ''}`} aria-hidden={ready}>
           <div className="ys-loading-inner">
             <p className="ys-loading-label">Preparing sequence</p>
             <p className="ys-loading-number" aria-hidden="true">
@@ -1172,6 +1368,7 @@ const SEQUENCE_STYLES = `
 @media (prefers-reduced-motion: reduce) {
   .ys-cue,
   .ys-fill,
+  .ys-loading,
   .ys-loading-track span,
   .ys-beats,
   .ys-beat-btn,
