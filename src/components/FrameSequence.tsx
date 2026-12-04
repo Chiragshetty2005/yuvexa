@@ -32,41 +32,41 @@ const STAGES: Stage[] = [
   {
     from: 0,
     to: 35,
-    chapter: 'The premise',
-    title: 'Bridging Talent. Building Careers.',
-    sub: 'YUVEXA',
+    chapter: 'The beginning',
+    title: 'Your next chapter starts here.',
+    sub: 'YUVEXA / Student pathways',
     tone: 'dark',
   },
   {
     from: 40,
     to: 90,
     chapter: 'The campus',
-    title: 'Every career starts on campus.',
-    sub: 'Final-year students, nominated by their colleges.',
+    title: 'Don’t wait for the degree to end.',
+    sub: 'Start building proof while you are still studying.',
     tone: 'dark',
   },
   {
     from: 95,
     to: 145,
-    chapter: 'The training',
-    title: 'Trained for the exact role.',
-    sub: 'Built with employers and industry mentors.',
+    chapter: 'The studio',
+    title: 'Learn by doing the actual work.',
+    sub: 'Live-style briefs, industry mentors and feedback that sticks.',
     tone: 'dark',
   },
   {
     from: 150,
     to: 195,
-    chapter: 'The proof',
-    title: 'Tested on real work.',
-    sub: 'Practical assessments, not just theory.',
+    chapter: 'The evidence',
+    title: 'Graduate with more than a transcript.',
+    sub: 'Assessed projects that show what you can do.',
     tone: 'dark',
   },
   {
     from: 200,
     to: 238,
-    chapter: 'The outcome',
-    title: 'Hired by the companies you aspire to.',
-    sub: 'One pipeline. Three ways in.',
+    chapter: 'The next step',
+    title: 'Walk into the room ready.',
+    sub: 'Explore your pathway, then meet the workspace.',
     tone: 'light',
     cta: true,
   },
@@ -131,7 +131,7 @@ export default function FrameSequence({
 
     const waitForFont = async () => {
       try {
-        await document.fonts.load('400 16px "YuvexaFont"')
+        await document.fonts.load('400 16px "Chamber Sun Sans"')
         await document.fonts.ready
       } finally {
         if (!cancelled) setFontsReady(true)
@@ -226,6 +226,7 @@ export default function FrameSequence({
     let cssWidth = 1
     let cssHeight = 1
     let dpr = 1
+    let containerTop = 0
     let scrollable = 0
     let targetPosition = 0
     let displayPosition = 0
@@ -261,8 +262,9 @@ export default function FrameSequence({
      */
     const getTargetPosition = () => {
       if (scrollable <= 0) return 0
-      const rect = container.getBoundingClientRect()
-      return clamp(-rect.top / scrollable, 0, 1) * (frames.length - 1)
+      // containerTop is cached on resize so the scroll loop never forces a
+      // layout read between paint writes.
+      return clamp((window.scrollY - containerTop) / scrollable, 0, 1) * (frames.length - 1)
     }
 
     const drawFrameOn = (
@@ -435,7 +437,7 @@ export default function FrameSequence({
       cssWidth = Math.max(1, rect.width)
       cssHeight = Math.max(1, rect.height)
 
-      // The source frames are 1920×1080. Rendering the backing store much
+      // The served frames are 1600×900. Rendering the backing store much
       // larger than the source only adds compositing cost, so cap the device
       // pixel ratio at the source resolution as well as the usual 2×.
       const source = frames[0]
@@ -463,6 +465,7 @@ export default function FrameSequence({
       blendCanvas.style.opacity = '0'
 
       scrollable = Math.max(0, container.offsetHeight - stage.offsetHeight)
+      containerTop = container.getBoundingClientRect().top + window.scrollY
       targetPosition = getTargetPosition()
       displayPosition = targetPosition
       lastPainted = -1
@@ -589,14 +592,14 @@ export default function FrameSequence({
               {beat.sub ? <p className="ys-beat-sub">{beat.sub}</p> : null}
               {beat.cta ? (
                 <div className="ys-beat-actions">
-                  <a className="ys-beat-btn ys-beat-btn--solid" href="#employers">
-                    For Employers
+                  <a className="ys-beat-btn ys-beat-btn--solid" href="/students/auth/">
+                    Enter student portal
                   </a>
-                  <a className="ys-beat-btn ys-beat-btn--outline" href="#colleges">
-                    For Colleges
+                  <a className="ys-beat-btn ys-beat-btn--outline" href="#pathway">
+                    Explore the pathway
                   </a>
-                  <a className="ys-beat-btn ys-beat-btn--outline" href="#students">
-                    For Students
+                  <a className="ys-beat-btn ys-beat-btn--outline" href="#faq">
+                    Read the FAQ
                   </a>
                 </div>
               ) : null}
@@ -791,8 +794,8 @@ const SEQUENCE_STYLES = `
 
 .ys-beat-title {
   margin: 0;
-  font-family: 'YuvexaFont', Georgia, serif;
-  font-size: clamp(2.6rem, 7.5vw, 7.3rem);
+  font-family: 'Chamber Sun Sans', Georgia, serif;
+  font-size: clamp(2.3rem, 6.6vw, 6.45rem);
   font-weight: 400;
   line-height: 0.98;
   letter-spacing: -0.025em;
@@ -802,8 +805,8 @@ const SEQUENCE_STYLES = `
 .ys-beat-sub {
   max-width: 44ch;
   margin: 26px auto 0;
-  font-family: 'YuvexaFont', Georgia, serif;
-  font-size: clamp(1.05rem, 1.55vw, 1.4rem);
+  font-family: 'Chamber Sun Sans', Georgia, serif;
+  font-size: clamp(0.95rem, 1.4vw, 1.25rem);
   font-weight: 400;
   line-height: 1.55;
   letter-spacing: 0.01em;
@@ -1121,7 +1124,7 @@ const SEQUENCE_STYLES = `
   }
 
   .ys-beat-title {
-    font-size: clamp(2.4rem, 11.8vw, 3.5rem);
+    font-size: clamp(2.15rem, 10.4vw, 3.1rem);
     line-height: 1;
     letter-spacing: -0.02em;
   }
