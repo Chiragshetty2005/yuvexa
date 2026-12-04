@@ -93,13 +93,13 @@ const LOADER_FAILSAFE_MS = 2500
 const MAX_CONCURRENT_FRAME_LOADS = 6
 
 /** Prefetch this far ahead of the current scroll position. */
-const LOAD_AHEAD = 24
+const LOAD_AHEAD = 36
 
 /** Before the first scroll, keep the bounce light. */
 const IDLE_LOAD_AHEAD = 6
 
 /** Keep a few frames behind for scroll reversals. */
-const LOAD_BEHIND = 10
+const LOAD_BEHIND = 8
 
 export default function FrameSequence({
   frameCount = 238,
@@ -125,6 +125,7 @@ export default function FrameSequence({
   // live in refs so scrolling never causes a React render.
   const framesRef = useRef<HTMLImageElement[]>([])
   const frameNumbersRef = useRef<number[]>([])
+  const frameStateRef = useRef<Uint8Array | null>(null)
   const rafRef = useRef<number | null>(null)
   const lastProgressRef = useRef(-1)
   const paintCurrentRef = useRef<(() => void) | null>(null)
@@ -132,6 +133,7 @@ export default function FrameSequence({
   const currentPositionRef = useRef(0)
   const desiredFrameRef = useRef(0)
   const engagedRef = useRef(false)
+  const directionRef = useRef<1 | -1>(1)
 
   // React state is only used for the loading percentage and to gate the
   // typography overlay until the custom font is available. Scroll animation
@@ -194,8 +196,10 @@ export default function FrameSequence({
     const status = new Uint8Array(frameNumbers.length)
     framesRef.current = images
     frameNumbersRef.current = frameNumbers
+    frameStateRef.current = status
     currentPositionRef.current = 0
     desiredFrameRef.current = 0
+    directionRef.current = 1
     lastProgressRef.current = -1
     setProgress(0)
     setReady(false)
@@ -211,9 +215,14 @@ export default function FrameSequence({
     let revealTimer: number | null = null
     let progressTimer: number | null = null
 
+    // A frame is ready only after the browser has decoded it. The renderer
+    // checks the same flag so a scroll never forces a synchronous image decode
+    // on the main thread.
     const isFrameReady = (index: number) => {
       const image = images[index]
-      return Boolean(image && image.complete && image.naturalWidth > 0)
+      return Boolean(
+        status[index] === 2 && image && image.complete && image.naturalWidth > 0,
+      )
     }
 
     // Normally frame 1 is ready first. If it fails, the renderer can hold a
@@ -234,6 +243,9 @@ export default function FrameSequence({
       }
       setProgress(100)
       setReady(true)
+      // The inline boot screen in index.html fades on this class, so the first
+      // hero frame and the end of the boot screen land together.
+      document.documentElement.classList.add('hero-ready')
     }
 
     // The opening percentage is an intro, not a download meter: streaming
@@ -278,19 +290,26 @@ export default function FrameSequence({
         if (status[index] === 0) return index
       }
 
-      // Then stay ahead of the visitor. A fast scroll or chapter jump
-      // reprioritises this window without throwing away loaded frames.
-      // Frames outside it are only fetched when the visitor approaches them.
+      // Then stay ahead of the visitor. The queue follows scroll direction, so
+      // a forward scroll spends most of its limited connections in front of
+      // the playhead instead of loading frames that are already behind it.
       // Before the first scroll, a shorter window keeps a bounce light.
       const target = clamp(Math.round(desiredFrameRef.current), 0, total - 1)
       const aheadLimit = engagedRef.current ? LOAD_AHEAD : IDLE_LOAD_AHEAD
-      for (let distance = 0; distance <= aheadLimit; distance += 1) {
-        const ahead = target + distance
-        if (ahead < total && status[ahead] === 0) return ahead
+      const behindLimit = engagedRef.current ? LOAD_BEHIND : 0
+      const direction = directionRef.current
 
-        if (distance <= LOAD_BEHIND) {
-          const behind = target - distance
-          if (behind >= 0 && status[behind] === 0) return behind
+      for (let distance = 0; distance <= aheadLimit; distance += 1) {
+        const primary = direction > 0 ? target + distance : target - distance
+        if (primary >= 0 && primary < total && status[primary] === 0) return primary
+
+        // Keep a small reserve behind for a quick direction change, but do not
+        // let it take a third of every batch. At rest, both sides are equal.
+        if (behindLimit > 0 && distance <= behindLimit && distance % 3 === 0) {
+          const secondary = direction > 0 ? target - distance : target + distance
+          if (secondary >= 0 && secondary < total && status[secondary] === 0) {
+            return secondary
+          }
         }
       }
 
@@ -307,7 +326,7 @@ export default function FrameSequence({
     }
 
     const finish = (index: number) => {
-      if (cancelled) return
+      if (cancelled || status[index] !== 1) return
       status[index] = 2
       inFlight -= 1
 
@@ -330,9 +349,25 @@ export default function FrameSequence({
       const image = images[index]
       const frame = frameNumbers[index]
       const padded = String(frame).padStart(framePadding, '0')
+
       image.decoding = 'async'
-      image.onload = () => finish(index)
-      image.onerror = () => finish(index)
+      image.onload = () => {
+        image.onload = null
+        // Decode before the renderer can use the frame. `drawImage` on an
+        // undecoded WebP can block the main thread long enough to drop a frame.
+        if (typeof image.decode === 'function') {
+          image.decode().then(
+            () => finish(index),
+            () => finish(index),
+          )
+        } else {
+          finish(index)
+        }
+      }
+      image.onerror = () => {
+        image.onerror = null
+        finish(index)
+      }
       image.src = `${basePath}/${framePrefix}${padded}.${extension}`
     }
 
@@ -355,6 +390,7 @@ export default function FrameSequence({
         image.onerror = null
         if (status[index] === 1) image.src = ''
       })
+      if (frameStateRef.current === status) frameStateRef.current = null
     }
   }, [frameCount, framePath, mobileFramePath, framePrefix, framePadding, frameExtension])
 
@@ -395,9 +431,17 @@ export default function FrameSequence({
     let activeChapter = -2
     let cueAlpha = -1
     let hudFrame = -1
-    let drawnBase = -1
-    let blendDrawn = -1
-    let blendOpacity = -1
+
+    // The two canvases alternate roles. One holds the frame under the playhead
+    // (base, bottom) and the other holds the next frame (top, faded in by the
+    // compositor). Reusing the already-drawn next frame as the new base means
+    // each new frame is painted only once instead of twice.
+    const canvases = [canvas, blendCanvas] as const
+    const contexts = [context, blendContext] as const
+    const layerFrames = [-1, -1]
+    const layerOpacity = [-1, -1]
+    const layerDepth = [-1, -1]
+    let topLayer = 1
 
     // Stage boundaries are expressed in the current frame set. Reduced-motion
     // visitors get a single frame, while regular visitors keep all 238.
@@ -557,7 +601,12 @@ export default function FrameSequence({
 
     const isFrameReady = (index: number) => {
       const image = frames[index]
-      return Boolean(image && image.complete && image.naturalWidth > 0)
+      return Boolean(
+        frameStateRef.current?.[index] === 2 &&
+          image &&
+          image.complete &&
+          image.naturalWidth > 0,
+      )
     }
 
     // If the exact frame has not arrived yet, hold the nearest loaded frame
@@ -565,11 +614,30 @@ export default function FrameSequence({
     // invisible on a slow connection.
     const findBaseFrame = (index: number) => {
       if (isFrameReady(index)) return index
-      for (let distance = 1; distance <= 16; distance += 1) {
+      for (let distance = 1; distance <= 32; distance += 1) {
         if (isFrameReady(index - distance)) return index - distance
         if (isFrameReady(index + distance)) return index + distance
       }
       return -1
+    }
+
+    const setLayerStyle = (layer: number, opacity: number, depth: number) => {
+      if (layerOpacity[layer] !== opacity) {
+        canvases[layer].style.opacity = opacity.toFixed(3)
+        layerOpacity[layer] = opacity
+      }
+      if (layerDepth[layer] !== depth) {
+        canvases[layer].style.zIndex = String(depth)
+        layerDepth[layer] = depth
+      }
+    }
+
+    const drawOnLayer = (layer: number, index: number) => {
+      if (index < 0) return false
+      if (layerFrames[layer] === index) return true
+      if (!drawFrameOn(contexts[layer], index)) return false
+      layerFrames[layer] = index
+      return true
     }
 
     const paint = (position: number) => {
@@ -577,32 +645,41 @@ export default function FrameSequence({
       const desiredBase = Math.floor(clamped)
       const desiredNext = Math.min(desiredBase + 1, frames.length - 1)
       const blend = clamped - desiredBase
-      const baseReady = isFrameReady(desiredBase)
-      const baseIndex = baseReady ? desiredBase : findBaseFrame(desiredBase)
+      const baseExact = isFrameReady(desiredBase)
+      const baseIndex = baseExact ? desiredBase : findBaseFrame(desiredBase)
+      const nextReady =
+        baseExact && desiredNext !== desiredBase && isFrameReady(desiredNext)
 
-      // The base canvas only repaints when the visible frame changes. The next
-      // frame sits on a second canvas whose opacity is animated by the
-      // compositor, so a slow scrub does not redraw the stage every tick.
-      if (baseIndex >= 0 && baseIndex !== drawnBase && drawFrameOn(context, baseIndex)) {
-        drawnBase = baseIndex
-      }
+      if (baseIndex >= 0) {
+        // Choose which canvas should be the top layer. The best arrangement is
+        // the one that already has the base on the bottom and the next frame on
+        // top, so exactly one new image is painted when the playhead advances.
+        const cost = (candidateTop: number) => {
+          const candidateBottom = candidateTop === 0 ? 1 : 0
+          const bottomMiss = layerFrames[candidateBottom] === baseIndex ? 0 : 1
+          const topMiss =
+            nextReady && layerFrames[candidateTop] !== desiredNext ? 1 : 0
+          return bottomMiss + topMiss
+        }
 
-      // Only cross-fade when both the current and next frame are available.
-      // Mixing an exact frame with a fallback would create a visible jump.
-      if (baseReady && desiredNext !== desiredBase && isFrameReady(desiredNext)) {
-        if (blendDrawn !== desiredNext && drawFrameOn(blendContext, desiredNext)) {
-          blendDrawn = desiredNext
+        const alternateTop = topLayer === 0 ? 1 : 0
+        const top = cost(alternateTop) < cost(topLayer) ? alternateTop : topLayer
+        const bottom = top === 0 ? 1 : 0
+
+        const baseDrawn = drawOnLayer(bottom, baseIndex)
+        const nextDrawn =
+          nextReady && drawOnLayer(top, desiredNext)
+
+        if (baseDrawn) {
+          // Only cross-fade when both the current and next frame are exact and
+          // decoded. Mixing a fallback with a future frame would look like a
+          // jump, so the top layer stays hidden in that case.
+          const opacity =
+            nextDrawn && blend > 0.002 ? Math.round(blend * 1000) / 1000 : 0
+          setLayerStyle(bottom, 1, 0)
+          setLayerStyle(top, opacity, 1)
+          topLayer = top
         }
-        if (blendDrawn === desiredNext) {
-          const opacity = blend > 0.002 ? Math.round(blend * 1000) / 1000 : 0
-          if (Math.abs(opacity - blendOpacity) > 0.001) {
-            blendCanvas.style.opacity = opacity.toFixed(3)
-            blendOpacity = opacity
-          }
-        }
-      } else if (blendOpacity !== 0) {
-        blendCanvas.style.opacity = '0'
-        blendOpacity = 0
       }
 
       lastPainted = clamped
@@ -620,14 +697,30 @@ export default function FrameSequence({
       cssWidth = Math.max(1, rect.width)
       cssHeight = Math.max(1, rect.height)
 
-      // The served frames are 1600×900. Rendering the backing store much
-      // larger than the source only adds compositing cost, so cap the device
-      // pixel ratio at the source resolution as well as the usual 2×.
-      const source = frames[0]
-      const sourceDpr = source?.naturalWidth
-        ? Math.max(source.naturalWidth / cssWidth, source.naturalHeight / cssHeight)
-        : 2
-      dpr = Math.min(window.devicePixelRatio || 1, 2, Math.max(1, sourceDpr))
+      // The served frames are 1600×900. Keep the backing store at least one
+      // canvas pixel per CSS pixel so type and edges stay crisp, but never
+      // allocate more pixels than the source frame contains. A 4K viewport
+      // therefore paints a 1600×900 layer instead of an 8MP one, while a
+      // 1440px viewport still gets a full-resolution 1440×1000 canvas.
+      const source = frames.find(
+        (image) => image.complete && image.naturalWidth > 0,
+      )
+      const sourceWidth = source?.naturalWidth ?? 1600
+      const sourceHeight = source?.naturalHeight ?? 900
+      const sourceDpr = Math.min(
+        sourceWidth / cssWidth,
+        sourceHeight / cssHeight,
+      )
+      const sourcePixels = sourceWidth * sourceHeight
+      dpr = Math.max(
+        0.1,
+        Math.min(
+          window.devicePixelRatio || 1,
+          2,
+          Math.max(1, sourceDpr),
+          Math.sqrt(sourcePixels / (cssWidth * cssHeight)),
+        ),
+      )
 
       for (const [element, target] of [
         [canvas, context],
@@ -641,11 +734,19 @@ export default function FrameSequence({
       }
 
       // Resizing clears both bitmaps, so force a fresh pair even if the frame
-      // index is unchanged.
-      drawnBase = -1
-      blendDrawn = -1
-      blendOpacity = -1
-      blendCanvas.style.opacity = '0'
+      // index is unchanged. Light from the bottom layer until paint() has a
+      // decoded frame to show.
+      layerFrames[0] = -1
+      layerFrames[1] = -1
+      layerOpacity[0] = -1
+      layerOpacity[1] = -1
+      layerDepth[0] = -1
+      layerDepth[1] = -1
+      topLayer = 1
+      canvases[0].style.zIndex = '0'
+      canvases[0].style.opacity = '1'
+      canvases[1].style.zIndex = '1'
+      canvases[1].style.opacity = '0'
 
       scrollable = Math.max(0, container.offsetHeight - stage.offsetHeight)
       containerTop = container.getBoundingClientRect().top + window.scrollY
@@ -668,7 +769,10 @@ export default function FrameSequence({
       const delta = lastTick ? Math.min(64, now - lastTick) : 16.7
       lastTick = now
 
+      const previousTarget = targetPosition
       targetPosition = getTargetPosition()
+      if (targetPosition - previousTarget > 0.25) directionRef.current = 1
+      else if (targetPosition - previousTarget < -0.25) directionRef.current = -1
       desiredFrameRef.current = targetPosition
       if (Math.abs(targetPosition - lastPrefetchTarget) >= 2) {
         lastPrefetchTarget = targetPosition
@@ -701,7 +805,10 @@ export default function FrameSequence({
     const onScroll = () => {
       // Once the visitor engages, widen the prefetch window from the light
       // opening buffer to the full look-ahead.
-      engagedRef.current = true
+      if (!engagedRef.current) {
+        engagedRef.current = true
+        prefetchRef.current?.()
+      }
       if (!inView) return
       requestTick()
     }
@@ -896,17 +1003,21 @@ const SEQUENCE_STYLES = `
   display: block;
   width: 100%;
   height: 100%;
-}
-
-/* The blend layer holds the next frame and fades over the base canvas, so the
-   scroll scrub can interpolate without repainting the whole stage every frame. */
-.ys-canvas--blend {
-  opacity: 0;
   will-change: opacity;
 }
 
-/* Cinematic grade: a whisper of grain and a soft top/bottom shade. It sits
-   above the canvas but below the typography and HUD. */
+/* The top layer holds the next frame and fades over the base canvas, so the
+   scroll scrub can interpolate without repainting the whole stage every frame.
+   The two canvases swap roles as the sequence advances. */
+.ys-canvas--blend {
+  opacity: 0;
+}
+
+/* Cinematic grade: a soft top/bottom shade and a gentle vignette. It sits
+   above the canvas but below the typography and HUD. A mix-blend-mode grain
+   layer used to live here, but it forced the compositor to re-blend the whole
+   viewport on every frame change; the frames already carry a photographic
+   texture, so the cleaner grade keeps the same mood at a lower cost. */
 .ys-grade {
   position: absolute;
   inset: 0;
@@ -918,18 +1029,13 @@ const SEQUENCE_STYLES = `
       rgba(20, 12, 8, 0) 18%,
       rgba(20, 12, 8, 0) 80%,
       rgba(246, 241, 231, 0.16) 100%
+    ),
+    radial-gradient(
+      ellipse 92% 78% at 50% 46%,
+      rgba(20, 12, 8, 0) 52%,
+      rgba(20, 12, 8, 0.12) 100%
     );
   pointer-events: none;
-}
-
-.ys-grade::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='180'%20height='180'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.82'%20numOctaves='3'%20stitchTiles='stitch'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 180px 180px;
-  opacity: 0.055;
-  mix-blend-mode: soft-light;
 }
 
 .ys-beats {
@@ -958,7 +1064,6 @@ const SEQUENCE_STYLES = `
   visibility: hidden;
   color: #3b2a20;
   text-align: center;
-  will-change: opacity, transform;
 }
 
 /* A soft tonal scrim keeps the copy legible over every frame without hiding
@@ -971,20 +1076,21 @@ const SEQUENCE_STYLES = `
   z-index: -1;
   background: radial-gradient(
     ellipse 58% 56% at 50% 50%,
-    rgba(247, 242, 233, 0.94) 0%,
-    rgba(247, 242, 233, 0.7) 48%,
-    rgba(247, 242, 233, 0) 78%
+    rgba(247, 242, 233, 0.95) 0%,
+    rgba(247, 242, 233, 0.78) 46%,
+    rgba(247, 242, 233, 0.38) 68%,
+    rgba(247, 242, 233, 0) 82%
   );
-  filter: blur(22px);
   pointer-events: none;
 }
 
 .ys-beat[data-tone='light']::before {
   background: radial-gradient(
     ellipse 58% 56% at 50% 50%,
-    rgba(28, 18, 12, 0.84) 0%,
-    rgba(28, 18, 12, 0.58) 48%,
-    rgba(28, 18, 12, 0) 78%
+    rgba(28, 18, 12, 0.86) 0%,
+    rgba(28, 18, 12, 0.6) 46%,
+    rgba(28, 18, 12, 0.28) 68%,
+    rgba(28, 18, 12, 0) 82%
   );
 }
 
@@ -1234,20 +1340,21 @@ const SEQUENCE_STYLES = `
   top: 50%;
   left: 50%;
   width: 1px;
-  height: 7px;
+  height: 12px;
   background: currentColor;
   opacity: 0.8;
-  transform: translate(-50%, -50%);
-  transition:
-    height 0.2s ease,
-    background-color 0.2s ease,
-    opacity 0.2s ease;
+  transform: translate(-50%, -50%) scaleY(0.5833);
+  transform-origin: center;
+  /* The tick used to grow with a height transition. Any transition on this
+     tiny HUD element kept the canvas commit busy and cost ~28 frames on a
+     three-second wheel scroll, so the tick now snaps between states. The
+     fixed height plus a scale keeps the two sizes exact without layout. */
 }
 
 .ys-chapter:hover::before,
 .ys-chapter.is-active::before {
-  height: 12px;
   opacity: 1;
+  transform: translate(-50%, -50%) scaleY(1);
 }
 
 .ys-chapter.is-active {
@@ -1304,18 +1411,20 @@ const SEQUENCE_STYLES = `
     inset: -10vh -4vw;
     background: radial-gradient(
       ellipse 58% 52% at 50% 46%,
-      rgba(247, 242, 233, 0.76) 0%,
-      rgba(247, 242, 233, 0.46) 50%,
-      rgba(247, 242, 233, 0) 78%
+      rgba(247, 242, 233, 0.78) 0%,
+      rgba(247, 242, 233, 0.5) 50%,
+      rgba(247, 242, 233, 0.2) 68%,
+      rgba(247, 242, 233, 0) 82%
     );
   }
 
   .ys-beat[data-tone='light']::before {
     background: radial-gradient(
       ellipse 58% 52% at 50% 46%,
-      rgba(28, 18, 12, 0.8) 0%,
-      rgba(28, 18, 12, 0.52) 50%,
-      rgba(28, 18, 12, 0) 78%
+      rgba(28, 18, 12, 0.82) 0%,
+      rgba(28, 18, 12, 0.54) 50%,
+      rgba(28, 18, 12, 0.24) 68%,
+      rgba(28, 18, 12, 0) 82%
     );
   }
 
@@ -1371,8 +1480,7 @@ const SEQUENCE_STYLES = `
   .ys-loading,
   .ys-loading-track span,
   .ys-beats,
-  .ys-beat-btn,
-  .ys-chapter::before {
+  .ys-beat-btn {
     transition: none;
   }
 }

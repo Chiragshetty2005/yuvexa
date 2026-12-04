@@ -48,16 +48,35 @@ the visitor instead of blocking on the whole sequence.
 - The chapter overlays follow the student journey, from first curiosity to a
   first role, and link through to the student portal.
 - The first frame for the active breakpoint is preloaded with
-  `fetchpriority="high"`, and the hero is revealed as soon as an opening frame
-  is decoded, after a 220ms minimum for a quick, flash-free opening. The
-  opening buffer and the frames around the scroll position load in a moving
-  queue, with a short look-ahead and a nearest-loaded-frame fallback while a
-  new frame is in flight.
+  `fetchpriority="high"`, and the rest of the opening buffer follows at low
+  priority. The hero is revealed as soon as an opening frame is decoded, after
+  a 220ms minimum for a quick, flash-free opening. Frames are decoded with
+  `image.decode()` before they can be drawn, so scrolling never forces a
+  synchronous decode on the main thread.
+- A lightweight inline boot screen in `index.html` paints the branded
+  "Preparing your pathway" state before React or the fonts load. It fades only
+  when the hero reveals, so a slow first load shows a deliberate loading state
+  instead of a blank cream page. Its short line is indeterminate because the
+  boot can last several seconds on a throttled connection.
+- The opening buffer and the frames around the scroll position load in a
+  direction-aware moving queue: eight opening frames first, then up to 36
+  frames ahead and 8 behind, with six parallel requests and a
+  nearest-loaded-frame fallback while a new frame is in flight.
 - Frames outside that window are only fetched as the visitor approaches them.
   A bounce fetches only the opening buffer; the wider look-ahead starts on the
   first scroll, so the full 21MB sequence is never downloaded up front.
+- Two canvases alternate between the base frame and the next frame. The canvas
+  that already holds the next frame becomes the new base, so each frame is
+  painted once rather than twice. The backing store stays at least one canvas
+  pixel per CSS pixel but never exceeds the source frame's pixel budget, which
+  avoids painting millions of pixels that the source cannot fill (especially
+  on 4K and portrait screens). The old full-viewport
+  grain blend was removed because it forced a re-blend on every frame change;
+  the photographic texture and the vignette grade keep the same mood.
 - A 2.5s failsafe reveals the page if the opening frames error or the
-  connection stalls. The canvas fills in when a frame finally arrives.
+  connection stalls. The canvas fills in when a frame finally arrives. The
+  inline boot has its own long-stop fallback only for a bundle that never
+  mounts.
 - Reduced-motion visitors get one static frame, no scroll animation and no HUD.
 
 The mobile rendition is generated from the desktop master, so both sets stay
