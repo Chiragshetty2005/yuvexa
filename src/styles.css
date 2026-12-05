@@ -41,7 +41,10 @@
 }
 
 html {
-  scroll-behavior: smooth;
+  /* Eased anchors are handled by ScrollToPlugin. Keeping CSS smooth here lets
+     ScrollTrigger capture "smooth" before `has-gsap` lands and write it back
+     inline after every refresh, which is why dev drifted from production. */
+  scroll-behavior: auto;
   scroll-padding-top: 120px;
   font-synthesis: none;
 }
@@ -189,7 +192,7 @@ a {
   transition: none;
 }
 
-/* GSAP's ScrollToPlugin handles anchors while its animations are active. */
+/* Guard for triggers that initialise before the class lands. */
 html.has-gsap {
   scroll-behavior: auto;
 }

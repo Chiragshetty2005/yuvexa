@@ -98,9 +98,13 @@ export default function App() {
       <main id="main">
         <section className="landing" id="top" aria-label="Yuvexa">
           <h1 className="sr-only">Yuvexa — Your next chapter starts here.</h1>
+          {/* 238 source frames at 1600×900 were decode-bound on 8GB machines.
+              Sampling every other frame keeps 120 unique frames, halves the
+              decoded working set, and still covers the full 400vh scroll. */}
           <FrameSequence
             frameCount={238}
             framePath="/assets/w2-jpg-frames"
+            frameStep={2}
             scrollHeight="400vh"
           />
         </section>

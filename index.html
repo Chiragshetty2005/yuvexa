@@ -128,7 +128,8 @@
     <script>
       // Start the opening frames before React boots. The first frame is already
       // in the document preload above; these low-priority requests fill the
-      // opening buffer while the bundle is still downloading.
+      // opening buffer while the bundle is still downloading. Keep this step in
+      // sync with the frameStep passed to FrameSequence in App.tsx.
       (function () {
         var compact = window.matchMedia('(max-width: 767px)').matches
         var base = compact
@@ -138,9 +139,11 @@
         var saveData = connection.saveData === true
         var downlink =
           typeof connection.downlink === 'number' ? connection.downlink : 10
-        var count = saveData || downlink < 1.5 ? 2 : 8
+        var step = 2
+        var count = saveData || downlink < 1.5 ? 1 : 7
 
-        for (var frame = 2; frame <= count; frame += 1) {
+        for (var index = 1; index <= count; index += 1) {
+          var frame = 1 + index * step
           var link = document.createElement('link')
           link.rel = 'preload'
           link.as = 'image'

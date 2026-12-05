@@ -5,6 +5,8 @@ type FrameSequenceProps = {
   frameCount?: number
   /** Folder that contains the frames, without a trailing slash. */
   framePath?: string
+  /** Use every Nth source frame. 2 halves decode work without changing motion. */
+  frameStep?: number
   /** Smaller frame folder for narrow screens. Defaults to `${framePath}-mobile`. */
   mobileFramePath?: string
   /** Filename before the frame number, e.g. "ezgif-frame-". */
@@ -81,7 +83,7 @@ const OVERLAY_FADE_FRAMES = 8
 const OVERLAY_SHIFT_PX = 16
 
 /** Opening frames queued first so the first scroll is always covered. */
-const INITIAL_FRAME_WINDOW = 8
+const INITIAL_FRAME_WINDOW = 12
 
 /** Keep the opening loader from flashing on fast connections. */
 const MIN_LOADER_MS = 220
@@ -95,6 +97,9 @@ const MAX_CONCURRENT_FRAME_LOADS = 6
 /** Prefetch this far ahead of the current scroll position. */
 const LOAD_AHEAD = 36
 
+/** After the hero appears, keep decoding ahead while the visitor reads. */
+const WARM_LOAD_AHEAD = 72
+
 /** Before the first scroll, keep the bounce light. */
 const IDLE_LOAD_AHEAD = 6
 
@@ -104,6 +109,7 @@ const LOAD_BEHIND = 8
 export default function FrameSequence({
   frameCount = 238,
   framePath = '/assets/w2-jpg-frames',
+  frameStep = 1,
   mobileFramePath,
   framePrefix = 'ezgif-frame-',
   framePadding = 3,
@@ -180,12 +186,25 @@ export default function FrameSequence({
   useEffect(() => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const compact = window.matchMedia('(max-width: 767px)').matches
+    // Portrait phones decode a smaller rendition, but also have less memory,
+    // so warm fewer frames than on desktop.
+    const warmAhead = compact ? 40 : WARM_LOAD_AHEAD
 
-    // Every frame is kept. Narrow screens use a 1200 x 675 rendition so the
-    // full sequence stays sharp without paying desktop-sized bytes per frame.
+    // Every source frame is kept by default. Constrained devices can pass a
+    // step of 2, which halves decode work and decoded memory while still
+    // giving ~120 frames across the sequence. Narrow screens also use a
+    // 1200 x 675 rendition so the full sequence stays sharp without paying
+    // desktop-sized bytes per frame.
+    const step = Math.max(1, Math.floor(frameStep))
     const frameNumbers = reduceMotion
       ? [1]
-      : Array.from({ length: frameCount }, (_, index) => index + 1)
+      : Array.from(
+          { length: Math.ceil(frameCount / step) },
+          (_, index) => index * step + 1,
+        )
+    if (frameNumbers[frameNumbers.length - 1] !== frameCount) {
+      frameNumbers.push(frameCount)
+    }
 
     const desktopPath = framePath.replace(/\/+$/, '')
     const compactPath = (mobileFramePath ?? `${desktopPath}-mobile`).replace(/\/+$/, '')
@@ -211,9 +230,11 @@ export default function FrameSequence({
 
     let cancelled = false
     let revealed = false
+    let warming = false
     let inFlight = 0
     let revealTimer: number | null = null
     let progressTimer: number | null = null
+    let warmTimer: number | null = null
 
     // A frame is ready only after the browser has decoded it. The renderer
     // checks the same flag so a scroll never forces a synchronous image decode
@@ -246,6 +267,18 @@ export default function FrameSequence({
       // The inline boot screen in index.html fades on this class, so the first
       // hero frame and the end of the boot screen land together.
       document.documentElement.classList.add('hero-ready')
+
+      // Once the hero is on screen, use the idle time before the first scroll
+      // to decode ahead. Without this the page parks at the opening buffer and
+      // the first wheel notch immediately outruns the decoder on a cold start.
+      if (!reduceMotion) {
+        warmTimer = window.setTimeout(() => {
+          warmTimer = null
+          if (cancelled) return
+          warming = true
+          prefetchRef.current?.()
+        }, 120)
+      }
     }
 
     // The opening percentage is an intro, not a download meter: streaming
@@ -293,9 +326,14 @@ export default function FrameSequence({
       // Then stay ahead of the visitor. The queue follows scroll direction, so
       // a forward scroll spends most of its limited connections in front of
       // the playhead instead of loading frames that are already behind it.
-      // Before the first scroll, a shorter window keeps a bounce light.
+      // Before the first scroll, warm the first stretch of the sequence so a
+      // cold start does not begin at the opening buffer's edge.
       const target = clamp(Math.round(desiredFrameRef.current), 0, total - 1)
-      const aheadLimit = engagedRef.current ? LOAD_AHEAD : IDLE_LOAD_AHEAD
+      const aheadLimit = engagedRef.current
+        ? LOAD_AHEAD
+        : warming
+          ? warmAhead
+          : IDLE_LOAD_AHEAD
       const behindLimit = engagedRef.current ? LOAD_BEHIND : 0
       const direction = directionRef.current
 
@@ -384,6 +422,7 @@ export default function FrameSequence({
       prefetchRef.current = null
       if (revealTimer !== null) window.clearTimeout(revealTimer)
       if (progressTimer !== null) window.clearTimeout(progressTimer)
+      if (warmTimer !== null) window.clearTimeout(warmTimer)
       window.clearTimeout(failSafeTimer)
       images.forEach((image, index) => {
         image.onload = null
@@ -392,7 +431,7 @@ export default function FrameSequence({
       })
       if (frameStateRef.current === status) frameStateRef.current = null
     }
-  }, [frameCount, framePath, mobileFramePath, framePrefix, framePadding, frameExtension])
+  }, [frameCount, framePath, mobileFramePath, framePrefix, framePadding, frameExtension, frameStep])
 
   useEffect(() => {
     if (!ready) return
@@ -781,8 +820,12 @@ export default function FrameSequence({
       const distance = targetPosition - displayPosition
 
       if (Math.abs(distance) < 0.0015) {
-        displayPosition = targetPosition
-        if (Math.abs(targetPosition - lastPainted) > 0.001) paint(targetPosition)
+        // At rest, show the nearest real frame. A fractional position would
+        // leave two adjacent frames blended together forever, which reads as a
+        // double exposure when the sequence is sampled every other frame.
+        const settled = Math.round(targetPosition)
+        displayPosition = settled
+        if (Math.abs(settled - lastPainted) > 0.001) paint(settled)
         return
       }
 
